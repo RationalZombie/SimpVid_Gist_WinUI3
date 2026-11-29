@@ -21,6 +21,8 @@ namespace SimpVid_Gist_WinUI3
         private readonly YoutubeClient _youtubeClient = new YoutubeClient();
         private readonly HttpClient _httpClient = new HttpClient();
         private readonly string _saveFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SimpVid Gist", "userdata.txt");
+        private string videoTitle = "";
+        private bool summaryGenerated;
         private bool _isWindowSizeInitialized = false;
         // 引入原生的 GetDpiForWindow
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -44,6 +46,7 @@ namespace SimpVid_Gist_WinUI3
             CustomTitleBar.Loaded += CustomTitleBar_Loaded;
             CustomTitleBar.Unloaded += CustomTitleBar_Unloaded;
 
+            SystemPromptTextBox.Text = "You are an expert AI summarizer. Summarize the following YouTube transcript into clear, structured paragraphs. You may use bullet points.\n\nNOTICE: Avoid using Markdown. Respond with Plain Text.";
             LoadFromAppData();
         }
 
@@ -58,6 +61,10 @@ namespace SimpVid_Gist_WinUI3
             }
 
             ExtractButton.IsEnabled = false;
+            SummarizeButton.IsEnabled = false;
+            SummaryTextBox.Text = "";
+            summaryGenerated = false;
+            videoTitle = "";
             ExtractButton.Content = "Fetching transcript tracks...";
             try
             {
@@ -84,6 +91,14 @@ namespace SimpVid_Gist_WinUI3
                     }
 
                     TranscriptTextBox.Text = transcriptBuilder.ToString();
+                    try
+                    {
+                        videoTitle = (await _youtubeClient.Videos.GetAsync(videoInput)).Title;
+                    }
+                    catch (Exception)
+                    {
+                        // A missing title still permits transcript export with a timestamp.
+                    }
                     SummarizeButton.IsEnabled = true;
                 }
                 else
@@ -104,6 +119,7 @@ namespace SimpVid_Gist_WinUI3
 
         private async void SummarizeButton_Click(object sender, RoutedEventArgs e)
         {
+            summaryGenerated = false;
             string apiKey = ApiKeyTextBox.Password.Trim();
             string transcript = TranscriptTextBox.Text.Trim();
             string apiUrl = BaseUrlTextBox.Text.Trim();
@@ -111,22 +127,22 @@ namespace SimpVid_Gist_WinUI3
 
             if (string.IsNullOrWhiteSpace(apiKey))
             {
-                await ShowMessageDialogAsync("AI API key Required", "Please enter your AI API key.");
+                SummaryTextBox.Text = "Please enter your AI API key.";
                 return;
             }
             if (string.IsNullOrWhiteSpace(transcript) || transcript.StartsWith("Error"))
             {
-                await ShowMessageDialogAsync("Transcript Empty", "Please fetch a valid video transcript before summarizing.");
+                SummaryTextBox.Text = "Please fetch a valid video transcript before summarizing.";
                 return;
             }
             if (string.IsNullOrWhiteSpace(apiUrl))
             {
-                await ShowMessageDialogAsync("Input Required", "Please enter the AI Base URL.");
+                SummaryTextBox.Text = "Please enter the AI Base URL.";
                 return;
             }
             if (string.IsNullOrWhiteSpace(modelName))
             {
-                await ShowMessageDialogAsync("Input Required", "Please enter the Model Name.");
+                SummaryTextBox.Text = "Please enter the Model Name.";
                 return;
             }
 
@@ -141,6 +157,7 @@ namespace SimpVid_Gist_WinUI3
                     SummaryTextBox.Text += chunk;
                     SummaryTextBox.Select(SummaryTextBox.Text.Length, 0);
                 }
+                summaryGenerated = !string.IsNullOrWhiteSpace(SummaryTextBox.Text);
             }
             catch (Exception ex)
             {
@@ -164,7 +181,7 @@ namespace SimpVid_Gist_WinUI3
                     new JsonObject
                     {
                         ["role"] = "system",
-                        ["content"] = "You are an expert AI summarizer. Summarize the following YouTube transcript into clear, structured paragraphs. You may use bullet points. IMPORTANT: The VERY FIRST line of your response MUST be a single short sentence (under 80 characters, no quotes, no colons) describing the overall topic of the video — this line will be used as the file name. Leave one blank line after it, then provide the detailed summary."
+                        ["content"] = SystemPromptTextBox.Text
                     },
                     new JsonObject
                     {
@@ -237,7 +254,7 @@ namespace SimpVid_Gist_WinUI3
 
         private async void SaveButton_Click(object sender, RoutedEventArgs e)
         {
-            string dataToSave = BaseUrlTextBox.Text + "\n" + ModelTextBox.Text;
+            string dataToSave = BaseUrlTextBox.Text + "\n" + ModelTextBox.Text + "\n" + SystemPromptTextBox.Text;
             await SaveToAppDataAsync(dataToSave);
         }
 
@@ -276,6 +293,10 @@ namespace SimpVid_Gist_WinUI3
                     {
                         ModelTextBox.Text = lines[1];
                     }
+                    if (lines.Length >= 3)
+                    {
+                        SystemPromptTextBox.Text = string.Join(Environment.NewLine, lines[2..]);
+                    }
                 }
             }
             catch (Exception ex)
@@ -301,29 +322,9 @@ namespace SimpVid_Gist_WinUI3
             string transcript = TranscriptTextBox.Text.Trim();
             string summary = SummaryTextBox.Text.Trim();
 
-            // Match WPF: the summary's first line is the overall video topic.
-            string overallInfo = "";
-            string detailedSummary = summary;
-            if (!string.IsNullOrEmpty(summary))
-            {
-                string[] lines = summary.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
-                overallInfo = lines[0].Trim();
-                if (lines.Length > 1)
-                {
-                    detailedSummary = string.Join(Environment.NewLine, lines, 1, lines.Length - 1).Trim();
-                }
-            }
-
-            string baseFileName = "SimpVid_Export_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            if (!string.IsNullOrWhiteSpace(overallInfo))
-            {
-                string safeName = overallInfo;
-                foreach (char c in Path.GetInvalidFileNameChars())
-                {
-                    safeName = safeName.Replace(c, '_');
-                }
-                baseFileName = safeName;
-            }
+            var exportedAt = DateTime.Now;
+            string baseFileName = string.Concat(videoTitle.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).TrimEnd(' ', '.');
+            if (baseFileName.Length == 0) baseFileName = $"SimpVid Gist Export at {exportedAt:yyyy-MM-dd, HH_mm_ss}";
 
             var savePicker = new FileSavePicker();
             var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -339,20 +340,21 @@ namespace SimpVid_Gist_WinUI3
                 try
                 {
                     StringBuilder fileContent = new StringBuilder();
-                    fileContent.AppendLine(string.IsNullOrWhiteSpace(overallInfo) ? "[No Overall Info]" : overallInfo);
+                    if (videoTitle.Length > 0) fileContent.AppendLine(videoTitle);
+                    fileContent.AppendLine($"SimpVid Gist Export at {exportedAt:yyyy-MM-dd, HH:mm:ss}");
                     fileContent.AppendLine();
                     fileContent.AppendLine("========================================");
                     fileContent.AppendLine("           YOUTUBE TRANSCRIPT           ");
                     fileContent.AppendLine("========================================");
                     fileContent.AppendLine(string.IsNullOrWhiteSpace(transcript) ? "[No Transcript Available]" : transcript);
 
-                    if (!string.IsNullOrEmpty(detailedSummary))
+                    if (summaryGenerated)
                     {
                         fileContent.AppendLine();
                         fileContent.AppendLine("========================================");
                         fileContent.AppendLine("               AI SUMMARY               ");
                         fileContent.AppendLine("========================================");
-                        fileContent.AppendLine(string.IsNullOrWhiteSpace(detailedSummary) ? "[No Summary Generated]" : detailedSummary);
+                        fileContent.AppendLine(summary);
                     }
 
                     await FileIO.WriteTextAsync(file, fileContent.ToString());

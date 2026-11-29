@@ -83,8 +83,12 @@
                     <TextBlock Text="AI API key" FontWeight="SemiBold"/>
                     <PasswordBox x:Name="ApiKeyTextBox"/>
 
-                    <Button x:Name="SaveButton"
-                            Content="Save AI Base URL and Model Name"
+                    <Expander Header="System Prompt" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <TextBox x:Name="SystemPromptTextBox" AcceptsReturn="True" TextWrapping="Wrap"/>
+                    </Expander>
+
+                    <Button x:Name="SaveButton" ToolTipService.ToolTip="Your AI API key won't be stored."
+                            Content="Save Information"
                             Margin="0,10,0,0"
                             HorizontalAlignment="Center"
                             Click="SaveButton_Click"/>
