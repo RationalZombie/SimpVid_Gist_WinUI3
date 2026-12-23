@@ -32,7 +32,7 @@ A lightweight YouTube video transcript extraction and AI-powered summarization t
 
 ## 🛠️ Tech Stack & Dependencies
 
-* **Framework**: .NET 8 / Windows App SDK (WinUI 3)
+* **Framework**: .NET 10 / Windows App SDK (WinUI 3)
 * **Core Dependencies**:
 * `YoutubeExplode` (For parsing YouTube videos and transcript streams)
 * `System.Text.Json` (For high-performance parsing and streaming deserialization of AI JSON responses)
