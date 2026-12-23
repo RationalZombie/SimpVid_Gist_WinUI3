@@ -65,6 +65,9 @@ namespace SimpVid_Gist_WinUI3
             SummaryTextBox.Text = "";
             summaryGenerated = false;
             videoTitle = "";
+            VideoTitleTextBlock.Visibility = Visibility.Collapsed;
+            VideoTitleTextBlock.Text = "";
+            TranscriptTextBox.Text = "";
             ExtractButton.Content = "Fetching transcript tracks...";
             try
             {
@@ -99,7 +102,12 @@ namespace SimpVid_Gist_WinUI3
                     {
                         // A missing title still permits transcript export with a timestamp.
                     }
-                    SummarizeButton.IsEnabled = true;
+                    if (!string.IsNullOrWhiteSpace(videoTitle))
+                    {
+                        VideoTitleTextBlock.Text = videoTitle;
+                        VideoTitleTextBlock.Visibility = Visibility.Visible;
+                    }
+                    SummarizeButton.IsEnabled = !string.IsNullOrWhiteSpace(TranscriptTextBox.Text);
                 }
                 else
                 {
@@ -186,7 +194,7 @@ namespace SimpVid_Gist_WinUI3
                     new JsonObject
                     {
                         ["role"] = "user",
-                        ["content"] = transcriptContent
+                        ["content"] = $"Video Title:{videoTitle}\nTranscript content:{transcriptContent}"
                     }
                 },
                 ["temperature"] = 0.5,
@@ -211,39 +219,42 @@ namespace SimpVid_Gist_WinUI3
                     using (Stream stream = await response.Content.ReadAsStreamAsync())
                     using (StreamReader reader = new StreamReader(stream))
                     {
-                        while (!reader.EndOfStream)
+                        // EndOfStream can block the UI while the server is generating the next token.
+                        while (await reader.ReadLineAsync() is string line)
                         {
-                            string line = await reader.ReadLineAsync();
-                            if (string.IsNullOrWhiteSpace(line)) continue;
+                            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                            string data = line[5..].Trim();
+                            if (data == "[DONE]") break;
 
-                            if (line.StartsWith("data:"))
+                            JsonDocument doc;
+                            try
                             {
-                                string data = line.Substring(5).Trim();
+                                doc = JsonDocument.Parse(data);
+                            }
+                            catch (JsonException ex)
+                            {
+                                System.Diagnostics.Debug.WriteLine(ex.Message);
+                                continue;
+                            }
 
-                                if (data == "[DONE]") break;
+                            using (doc)
+                            {
+                                var root = doc.RootElement;
+                                if (root.ValueKind != JsonValueKind.Object) continue;
+                                if (root.TryGetProperty("error", out var error))
+                                    throw new InvalidDataException(error.ToString());
 
-                                JsonDocument doc;
-                                try
+                                // Role changes and usage reports may contain no text.
+                                if (root.TryGetProperty("choices", out var choices)
+                                    && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0
+                                    && choices[0].ValueKind == JsonValueKind.Object
+                                    && choices[0].TryGetProperty("delta", out var delta)
+                                    && delta.ValueKind == JsonValueKind.Object
+                                    && delta.TryGetProperty("content", out var content)
+                                    && content.ValueKind == JsonValueKind.String
+                                    && content.GetString() is string text)
                                 {
-                                    doc = JsonDocument.Parse(data);
-                                }
-                                catch
-                                {
-                                    continue;
-                                }
-
-                                using (doc)
-                                {
-                                    var choices = doc.RootElement.GetProperty("choices");
-                                    if (choices.GetArrayLength() > 0)
-                                    {
-                                        var delta = choices[0].GetProperty("delta");
-
-                                        if (delta.TryGetProperty("content", out JsonElement contentElement))
-                                        {
-                                            yield return contentElement.GetString();
-                                        }
-                                    }
+                                    yield return text;
                                 }
                             }
                         }
@@ -269,7 +280,7 @@ namespace SimpVid_Gist_WinUI3
                 }
 
                 File.WriteAllText(_saveFilePath, content, Encoding.UTF8);
-                await ShowMessageDialogAsync("", $"Successfully saved.\nAt: {_saveFilePath}\nThe next time you open SimpVid Gist, your data will be automatically read.");
+                await ShowMessageDialogAsync("", $"Saved your base URL, model name and system prompt. Your API key is not stored.\nAt: {_saveFilePath}\nThe next time you open SimpVid Gist, your data will be automatically read.");
             }
             catch (Exception ex)
             {
@@ -324,7 +335,10 @@ namespace SimpVid_Gist_WinUI3
 
             var exportedAt = DateTime.Now;
             string baseFileName = string.Concat(videoTitle.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).TrimEnd(' ', '.');
-            if (baseFileName.Length == 0) baseFileName = $"SimpVid Gist Export at {exportedAt:yyyy-MM-dd, HH_mm_ss}";
+            string timestamp = exportedAt.ToString("yyyy-MM-dd, HH_mm_ss");
+            baseFileName = baseFileName.Length == 0
+                ? $"SimpVid Gist Export at {timestamp}"
+                : $"{baseFileName} ({timestamp})";
 
             var savePicker = new FileSavePicker();
             var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);

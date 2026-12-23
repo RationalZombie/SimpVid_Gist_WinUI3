@@ -30,7 +30,7 @@
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
                     <TextBlock Text="SimpVid Gist" FontSize="24" FontWeight="Bold" VerticalAlignment="Center"/>
-                    <TextBlock Text="v5" Foreground="Gray" FontSize="14" Margin="6,0,0,0" VerticalAlignment="Bottom"/>
+                    <TextBlock Text="v6" Foreground="Gray" FontSize="14" Margin="6,0,0,0" VerticalAlignment="Bottom"/>
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0" Spacing="8">
@@ -69,6 +69,7 @@
                         Click="ExtractButton_Click"/>
 
                 <TextBlock Text="Transcript" FontWeight="SemiBold"/>
+                <TextBlock x:Name="VideoTitleTextBlock" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                 <TextBox x:Name="TranscriptTextBox" MinHeight="100" MaxHeight="200" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"/>
 
                 <TextBlock Text="Provide an API key to also generate a summary." TextWrapping="Wrap" Foreground="Gray" Margin="0,20,0,10"/>

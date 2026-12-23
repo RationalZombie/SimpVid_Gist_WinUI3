@@ -3,7 +3,7 @@
 > [!NOTE]
 > Both humans and Generative AI were involved in the development of this software.
 >
-> Synced with [SimpVid Gist WPF](https://github.com/RationalZombie/SimpVid_Gist_WPF) v1.5
+> Synced with [SimpVid Gist WPF](https://github.com/RationalZombie/SimpVid_Gist_WPF) v1.6
 
 Here is a sample of this app running on Windows 11:
 
@@ -24,6 +24,7 @@ A lightweight YouTube video transcript extraction and AI-powered summarization t
 * **Efficient Transcript Extraction**: Powered by the `YoutubeExplode` library, you can select a subtitle language (or use the video's first available transcript track) with one click simply by entering a YouTube video URL or ID.
 * **Universal AI Summarization**: Built-in OpenAI-compatible universal HTTP request wrapper. It supports custom **AI Base URLs** and **Model Names**, allowing perfect integration with mainstream large language model APIs such as DeepSeek, Alibaba Cloud Tongyi Qwen (DashScope), and OpenAI.
 * **Modern UI Layout**: Utilizes native WinUI 3 controls with adaptive grids and compact `Spacing` typography, delivering a smoother interactive experience that aligns with Windows 11 visual design guidelines.
+* **Video titles**: The app displays the title when available and sends it with the transcript to the selected AI endpoint. Suggested export filenames include the export time.
 * **Repeat Summarization**: After summarization, the button displays “Re-summarize Transcript”.
 * **Native Window Controls**: Uses WinUI 3's system close, minimize, and maximize buttons.
 
