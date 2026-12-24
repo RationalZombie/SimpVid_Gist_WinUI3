@@ -15,6 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Remove="Assets\App.ico" />
+    <None Remove="Properties\PublishProfiles\win-x64.pubxml" />
   </ItemGroup>
 
   <ItemGroup>
