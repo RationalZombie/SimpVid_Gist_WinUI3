@@ -18,6 +18,21 @@ namespace SimpVid_Gist_WinUI3
 {
     public sealed partial class MainWindow : Window
     {
+        private static readonly (string Label, string Code)[] SubtitleLanguages =
+        {
+            ("English (en)", "en"),
+            ("Simplified Chinese (zh-Hans)", "zh-Hans"),
+            ("Traditional Chinese (zh-Hant)", "zh-Hant"),
+            ("Japanese (ja)", "ja"),
+            ("Korean (ko)", "ko"),
+            ("Spanish (es)", "es"),
+            ("French (fr)", "fr"),
+            ("Russian (ru)", "ru"),
+        };
+
+        private static string? GetSubtitleCode(int index) =>
+            index >= 0 && index < SubtitleLanguages.Length ? SubtitleLanguages[index].Code : null;
+
         private readonly YoutubeClient _youtubeClient = new YoutubeClient();
         private readonly HttpClient _httpClient = new HttpClient();
         private readonly string _saveFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SimpVid Gist", "userdata.txt");
@@ -29,6 +44,10 @@ namespace SimpVid_Gist_WinUI3
         private static extern uint GetDpiForWindow(IntPtr hwnd); public MainWindow()
         {
             InitializeComponent();
+
+            foreach (var language in SubtitleLanguages)
+                LanguageCodeComboBox.Items.Add(language.Label);
+            LanguageCodeComboBox.SelectedIndex = 0;
 
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(DragAreaGrid);
@@ -60,6 +79,14 @@ namespace SimpVid_Gist_WinUI3
                 return;
             }
 
+            var targetLangCode = GetSubtitleCode(LanguageCodeComboBox.SelectedIndex);
+            if (targetLangCode is null)
+            {
+                await ShowMessageDialogAsync("Subtitle Language", "Please select a subtitle language.");
+                return;
+            }
+
+            LanguageCodeComboBox.IsEnabled = false;
             ExtractButton.IsEnabled = false;
             SummarizeButton.IsEnabled = false;
             SummaryTextBox.Text = "";
@@ -73,10 +100,8 @@ namespace SimpVid_Gist_WinUI3
             {
                 var trackManifest = await _youtubeClient.Videos.ClosedCaptions.GetManifestAsync(videoInput);
 
-                string targetLangCode = (LanguageCodeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "en";
-
-                var trackInfo = trackManifest.GetByLanguage(targetLangCode)
-                                ?? trackManifest.Tracks.FirstOrDefault();
+                var trackInfo = trackManifest.Tracks.FirstOrDefault(track =>
+                    string.Equals(track.Language.Code, targetLangCode, StringComparison.OrdinalIgnoreCase));
 
                 if (trackInfo != null)
                 {
@@ -111,7 +136,10 @@ namespace SimpVid_Gist_WinUI3
                 }
                 else
                 {
-                    TranscriptTextBox.Text = $"No transcript or captions found for this video in language {targetLangCode}.";
+                    var available = string.Join(", ", trackManifest.Tracks
+                        .Select(track => track.Language.Code).Distinct(StringComparer.OrdinalIgnoreCase));
+                    TranscriptTextBox.Text = $"No captions found for '{targetLangCode}'. " +
+                        $"Available languages: {(available.Length == 0 ? "none" : available)}.";
                 }
             }
             catch (Exception ex)
@@ -120,6 +148,7 @@ namespace SimpVid_Gist_WinUI3
             }
             finally
             {
+                LanguageCodeComboBox.IsEnabled = true;
                 ExtractButton.IsEnabled = true;
                 ExtractButton.Content = "Extract Transcript";
             }
