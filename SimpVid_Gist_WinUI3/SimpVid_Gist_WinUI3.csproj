@@ -12,6 +12,13 @@
     <WinUISDKReferences>false</WinUISDKReferences>
     <EnableMsixTooling>true</EnableMsixTooling>
     <Nullable>enable</Nullable>
+  	  <AssemblyTitle>SimpVid Gist - Extract and summarize YouTube transcript easily.</AssemblyTitle>
+	  <Product>SimpVid Gist</Product>
+	  <Copyright>Copyright © 2026 RationalZombie</Copyright>
+	  <AssemblyVersion>1.6.2.0</AssemblyVersion>
+	  <FileVersion>1.6.2.0</FileVersion>
+	  <InformationalVersion>1.6.2</InformationalVersion>
+	  <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <None Remove="Assets\App.ico" />
