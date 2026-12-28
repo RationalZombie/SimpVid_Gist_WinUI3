@@ -21,7 +21,7 @@ A lightweight YouTube video transcript extraction and AI-powered summarization t
 
 ## 🚀 Features
 
-* **Efficient Transcript Extraction**: Powered by the `YoutubeExplode` library, you can select a subtitle language (or use the video's first available transcript track) with one click simply by entering a YouTube video URL or ID.
+* **Efficient Transcript Extraction**: Powered by the `YoutubeExplode` library, you can select a subtitle language with one click simply by entering a YouTube video URL or ID.
 * **Universal AI Summarization**: Built-in OpenAI-compatible universal HTTP request wrapper. It supports custom **AI Base URLs** and **Model Names**, allowing perfect integration with mainstream large language model APIs such as DeepSeek, Alibaba Cloud Tongyi Qwen (DashScope), and OpenAI.
 * **Modern UI Layout**: Utilizes native WinUI 3 controls with adaptive grids and compact `Spacing` typography, delivering a smoother interactive experience that aligns with Windows 11 visual design guidelines.
 * **Video titles**: The app displays the title when available and sends it with the transcript to the selected AI endpoint. Suggested export filenames include the export time.
@@ -47,7 +47,18 @@ A lightweight YouTube video transcript extraction and AI-powered summarization t
 * **OS**: Windows 10, version 1809 (Build 17763) or higher / Windows 11
 * **IDE**: Visual Studio 2026 (Requires the ".NET Desktop Development" and "Universal Windows Platform Development" workloads)
 
-### 2. AI API Configuration
+### 2. Build with [SimpVid Core](https://github.com/RationalZombie/SimpVid_Core)
+
+Clone both repositories into the same parent directory. Skip any repository you already have and make sure both checkouts are up to date.
+
+```sh
+git clone https://github.com/RationalZombie/SimpVid_Core.git
+git clone https://github.com/RationalZombie/SimpVid_Gist_WinUI3.git
+```
+
+Open `SimpVid_Gist_WinUI3.slnx` in Visual Studio, restore NuGet packages, and select `SimpVid_Gist_WinUI3` as the startup project. Select the target architecture and press **F5**. Core builds through a project reference.
+
+### 3. AI API Configuration
 
 This tool supports any API endpoint that complies with the standard OpenAI format.
 

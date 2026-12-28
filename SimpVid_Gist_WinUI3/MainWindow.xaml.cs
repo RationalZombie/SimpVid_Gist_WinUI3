@@ -4,15 +4,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net.Http;
-using System.Net.Http.Headers;
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
+using SimpVid.Core;
 using System.Threading.Tasks;
 using Windows.Storage;
 using Windows.Storage.Pickers;
-using YoutubeExplode;
 
 namespace SimpVid_Gist_WinUI3
 {
@@ -33,15 +28,17 @@ namespace SimpVid_Gist_WinUI3
         private static string? GetSubtitleCode(int index) =>
             index >= 0 && index < SubtitleLanguages.Length ? SubtitleLanguages[index].Code : null;
 
-        private readonly YoutubeClient _youtubeClient = new YoutubeClient();
-        private readonly HttpClient _httpClient = new HttpClient();
-        private readonly string _saveFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SimpVid Gist", "userdata.txt");
+        private readonly TranscriptService transcripts = new();
+        private readonly AiService ai = new();
+        private readonly SettingsService settings = new();
         private string videoTitle = "";
         private bool summaryGenerated;
         private bool _isWindowSizeInitialized = false;
         // 引入原生的 GetDpiForWindow
         [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern uint GetDpiForWindow(IntPtr hwnd); public MainWindow()
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        public MainWindow()
         {
             InitializeComponent();
 
@@ -65,7 +62,7 @@ namespace SimpVid_Gist_WinUI3
             CustomTitleBar.Loaded += CustomTitleBar_Loaded;
             CustomTitleBar.Unloaded += CustomTitleBar_Unloaded;
 
-            SystemPromptTextBox.Text = "You are an expert AI summarizer. Summarize the following YouTube transcript into clear, structured paragraphs. You may use bullet points.\n\nNOTICE: Avoid using Markdown. Respond with Plain Text.";
+            SystemPromptTextBox.Text = SettingsService.DefaultPrompt;
             LoadFromAppData();
         }
 
@@ -98,35 +95,13 @@ namespace SimpVid_Gist_WinUI3
             ExtractButton.Content = "Fetching transcript tracks...";
             try
             {
-                var trackManifest = await _youtubeClient.Videos.ClosedCaptions.GetManifestAsync(videoInput);
-
-                var trackInfo = trackManifest.Tracks.FirstOrDefault(track =>
-                    string.Equals(track.Language.Code, targetLangCode, StringComparison.OrdinalIgnoreCase));
-
-                if (trackInfo != null)
+                var progress = new Progress<string>(message => ExtractButton.Content = message);
+                var result = await transcripts.ExtractAsync(videoInput, targetLangCode, progress,
+                    allowMissingTitle: true);
+                if (result.Text is not null)
                 {
-                    ExtractButton.Content = "Downloading transcript...";
-
-                    var closedCaptionTrack = await _youtubeClient.Videos.ClosedCaptions.GetAsync(trackInfo);
-
-                    var transcriptBuilder = new StringBuilder();
-                    foreach (var caption in closedCaptionTrack.Captions)
-                    {
-                        if (!string.IsNullOrWhiteSpace(caption.Text))
-                        {
-                            transcriptBuilder.AppendLine(caption.Text);
-                        }
-                    }
-
-                    TranscriptTextBox.Text = transcriptBuilder.ToString();
-                    try
-                    {
-                        videoTitle = (await _youtubeClient.Videos.GetAsync(videoInput)).Title;
-                    }
-                    catch (Exception)
-                    {
-                        // A missing title still permits transcript export with a timestamp.
-                    }
+                    TranscriptTextBox.Text = result.Text;
+                    videoTitle = result.Title;
                     if (!string.IsNullOrWhiteSpace(videoTitle))
                     {
                         VideoTitleTextBlock.Text = videoTitle;
@@ -136,8 +111,7 @@ namespace SimpVid_Gist_WinUI3
                 }
                 else
                 {
-                    var available = string.Join(", ", trackManifest.Tracks
-                        .Select(track => track.Language.Code).Distinct(StringComparer.OrdinalIgnoreCase));
+                    var available = string.Join(", ", result.AvailableLanguages);
                     TranscriptTextBox.Text = $"No captions found for '{targetLangCode}'. " +
                         $"Available languages: {(available.Length == 0 ? "none" : available)}.";
                 }
@@ -167,7 +141,7 @@ namespace SimpVid_Gist_WinUI3
                 SummaryTextBox.Text = "Please enter your AI API key.";
                 return;
             }
-            if (string.IsNullOrWhiteSpace(transcript) || transcript.StartsWith("Error"))
+            if (string.IsNullOrWhiteSpace(transcript))
             {
                 SummaryTextBox.Text = "Please fetch a valid video transcript before summarizing.";
                 return;
@@ -189,7 +163,8 @@ namespace SimpVid_Gist_WinUI3
             try
             {
                 SummaryTextBox.Text = "";
-                await foreach (string chunk in CallAiApiStreamAsync(apiKey, transcript, apiUrl, modelName))
+                await foreach (string chunk in ai.SummarizeAsync(apiKey, transcript, apiUrl, modelName,
+                    videoTitle, SystemPromptTextBox.Text))
                 {
                     SummaryTextBox.Text += chunk;
                     SummaryTextBox.Select(SummaryTextBox.Text.Length, 0);
@@ -208,108 +183,12 @@ namespace SimpVid_Gist_WinUI3
             }
         }
 
-        private async IAsyncEnumerable<string> CallAiApiStreamAsync(string apiKey, string transcriptContent, string apiUrl, string modelName)
-        {
-            var requestBody = new JsonObject
-            {
-                ["model"] = modelName,
-                ["messages"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["role"] = "system",
-                        ["content"] = SystemPromptTextBox.Text
-                    },
-                    new JsonObject
-                    {
-                        ["role"] = "user",
-                        ["content"] = $"Video Title:{videoTitle}\nTranscript content:{transcriptContent}"
-                    }
-                },
-                ["temperature"] = 0.5,
-                ["stream"] = true
-            };
-
-            string jsonPayload = requestBody.ToJsonString();
-
-            using (var request = new HttpRequestMessage(HttpMethod.Post, apiUrl))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-                request.Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json");
-
-                using (HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead))
-                {
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        string error = await response.Content.ReadAsStringAsync();
-                        throw new Exception($"({response.StatusCode}) Details: {error}");
-                    }
-
-                    using (Stream stream = await response.Content.ReadAsStreamAsync())
-                    using (StreamReader reader = new StreamReader(stream))
-                    {
-                        // EndOfStream can block the UI while the server is generating the next token.
-                        while (await reader.ReadLineAsync() is string line)
-                        {
-                            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
-                            string data = line[5..].Trim();
-                            if (data == "[DONE]") break;
-
-                            JsonDocument doc;
-                            try
-                            {
-                                doc = JsonDocument.Parse(data);
-                            }
-                            catch (JsonException ex)
-                            {
-                                System.Diagnostics.Debug.WriteLine(ex.Message);
-                                continue;
-                            }
-
-                            using (doc)
-                            {
-                                var root = doc.RootElement;
-                                if (root.ValueKind != JsonValueKind.Object) continue;
-                                if (root.TryGetProperty("error", out var error))
-                                    throw new InvalidDataException(error.ToString());
-
-                                // Role changes and usage reports may contain no text.
-                                if (root.TryGetProperty("choices", out var choices)
-                                    && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0
-                                    && choices[0].ValueKind == JsonValueKind.Object
-                                    && choices[0].TryGetProperty("delta", out var delta)
-                                    && delta.ValueKind == JsonValueKind.Object
-                                    && delta.TryGetProperty("content", out var content)
-                                    && content.ValueKind == JsonValueKind.String
-                                    && content.GetString() is string text)
-                                {
-                                    yield return text;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         private async void SaveButton_Click(object sender, RoutedEventArgs e)
-        {
-            string dataToSave = BaseUrlTextBox.Text + "\n" + ModelTextBox.Text + "\n" + SystemPromptTextBox.Text;
-            await SaveToAppDataAsync(dataToSave);
-        }
-
-        private async Task SaveToAppDataAsync(string content)
         {
             try
             {
-                string directoryPath = Path.GetDirectoryName(_saveFilePath);
-                if (!Directory.Exists(directoryPath))
-                {
-                    Directory.CreateDirectory(directoryPath);
-                }
-
-                File.WriteAllText(_saveFilePath, content, Encoding.UTF8);
-                await ShowMessageDialogAsync("", $"Saved your base URL, model name and system prompt. Your API key is not stored.\nAt: {_saveFilePath}\nThe next time you open SimpVid Gist, your data will be automatically read.");
+                settings.Save(new UserSettings(BaseUrlTextBox.Text, ModelTextBox.Text, SystemPromptTextBox.Text));
+                await ShowMessageDialogAsync("", $"Saved your base URL, model name and system prompt. Your API key is not stored.\nAt: {settings.FilePath}\nThe next time you open SimpVid Gist, your data will be automatically read.");
             }
             catch (Exception ex)
             {
@@ -321,23 +200,10 @@ namespace SimpVid_Gist_WinUI3
         {
             try
             {
-                if (File.Exists(_saveFilePath))
-                {
-                    string[] lines = File.ReadAllLines(_saveFilePath, Encoding.UTF8);
-
-                    if (lines.Length >= 1)
-                    {
-                        BaseUrlTextBox.Text = lines[0];
-                    }
-                    if (lines.Length >= 2)
-                    {
-                        ModelTextBox.Text = lines[1];
-                    }
-                    if (lines.Length >= 3)
-                    {
-                        SystemPromptTextBox.Text = string.Join(Environment.NewLine, lines[2..]);
-                    }
-                }
+                var data = settings.Load();
+                BaseUrlTextBox.Text = data.BaseUrl;
+                ModelTextBox.Text = data.Model;
+                SystemPromptTextBox.Text = data.SystemPrompt;
             }
             catch (Exception ex)
             {
@@ -360,14 +226,13 @@ namespace SimpVid_Gist_WinUI3
         private async Task WriteInContentAsync()
         {
             string transcript = TranscriptTextBox.Text.Trim();
-            string summary = SummaryTextBox.Text.Trim();
-
+            string summary = summaryGenerated ? SummaryTextBox.Text.Trim() : string.Empty;
             var exportedAt = DateTime.Now;
-            string baseFileName = string.Concat(videoTitle.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).TrimEnd(' ', '.');
-            string timestamp = exportedAt.ToString("yyyy-MM-dd, HH_mm_ss");
-            baseFileName = baseFileName.Length == 0
-                ? $"SimpVid Gist Export at {timestamp}"
-                : $"{baseFileName} ({timestamp})";
+            var export = new ExportService(videoTitle, exportedAt);
+            string baseFileName = string.IsNullOrWhiteSpace(videoTitle)
+                ? $"SimpVid Gist Export at {exportedAt:yyyy-MM-dd, HH_mm_ss}"
+                : string.Concat(export.SuggestedFileName.Select(c =>
+                    Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 
             var savePicker = new FileSavePicker();
             var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -382,25 +247,7 @@ namespace SimpVid_Gist_WinUI3
             {
                 try
                 {
-                    StringBuilder fileContent = new StringBuilder();
-                    if (videoTitle.Length > 0) fileContent.AppendLine(videoTitle);
-                    fileContent.AppendLine($"SimpVid Gist Export at {exportedAt:yyyy-MM-dd, HH:mm:ss}");
-                    fileContent.AppendLine();
-                    fileContent.AppendLine("========================================");
-                    fileContent.AppendLine("           YOUTUBE TRANSCRIPT           ");
-                    fileContent.AppendLine("========================================");
-                    fileContent.AppendLine(string.IsNullOrWhiteSpace(transcript) ? "[No Transcript Available]" : transcript);
-
-                    if (summaryGenerated)
-                    {
-                        fileContent.AppendLine();
-                        fileContent.AppendLine("========================================");
-                        fileContent.AppendLine("               AI SUMMARY               ");
-                        fileContent.AppendLine("========================================");
-                        fileContent.AppendLine(summary);
-                    }
-
-                    await FileIO.WriteTextAsync(file, fileContent.ToString());
+                    await FileIO.WriteTextAsync(file, export.Format(transcript, summary));
                     await ShowMessageDialogAsync("", $"File Successfully Saved to\n{file.Path}");
                 }
                 catch (Exception ex)
