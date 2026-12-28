@@ -1,21 +1,18 @@
-# SimpVid Gist (WinUI 3 Port)
+# SimpVid Gist WinUI
 
 > [!NOTE]
 > Both humans and Generative AI were involved in the development of this software.
->
-> Synced with [SimpVid Gist WPF](https://github.com/RationalZombie/SimpVid_Gist_WPF) v1.6
 
 Here is a sample of this app running on Windows 11:
 
 <img width="291" height="1036" alt="Screenshot showing successful extraction of transcript, customizable system prompt and summary" src="https://github.com/user-attachments/assets/fc338291-052c-46bc-adc6-549a6969d59c" />
 
 
-
 > [!TIP]
 > You have to prepare your own AI API key for summarization.
 
 ## TL;DR
-A lightweight YouTube video transcript extraction and AI-powered summarization tool developed on the **WinUI 3 (Windows App SDK)** platform. **Seamlessly migrated from a classic WPF architecture**, this project blends the modern Windows 11 design language with smooth, asynchronous network processing. For more information, visit [the SimpVid Gist WPF official repository](https://github.com/RationalZombie/SimpVid_Gist_WPF)
+A lightweight YouTube video transcript extraction and AI-powered summarization tool developed on the **WinUI3 (Windows App SDK)** platform. **Seamlessly migrated from a classic WPF architecture**, this project blends the modern Windows 11 design language with smooth, asynchronous network processing. For more information, visit [the SimpVid Gist WPF official repository](https://github.com/RationalZombie/SimpVid_Gist_WPF)
 
 ---
 
